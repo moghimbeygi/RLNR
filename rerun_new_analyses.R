@@ -1,5 +1,5 @@
 # ============================================================================
-# rerun_new_analyses.R -- regenerates every result added in the revision.
+# rerun_new_analyses.R -- regenerates the median-pilot and local-check results.
 # Requires only base R. Run from the folder containing robust_shape_regression.R:
 #   Rscript rerun_new_analyses.R        (about 25 minutes on one core)
 # Outputs: study_results.csv (Section 4.4, Tables medpilot and mech),

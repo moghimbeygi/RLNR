@@ -9,39 +9,13 @@
 #   - hexagon growth simulation + contamination scenarios of Table 1
 #   - naive / aware / robust estimators and Table-2-style evaluation
 #
-# Revisions made in response to referee comments on the accompanying
-# manuscript (see the referee report shared alongside this file):
-#   - explicit, documented outlier-magnitude formula for real data
-#     (contamination_scale()); removed a previously dead/unused
-#     intermediate calculation that did not match what was actually applied
-#   - robust_summary(): median and 10%-trimmed mean reported alongside the
-#     mean for every criterion, since R2 in particular can be strongly
-#     right-skewed under contamination
-#   - naive / aware / robust are now evaluated on a COMMON contaminated
-#     draw within each replicate ("common random numbers"), rather than
-#     each method independently re-randomizing; this reduces Monte Carlo
-#     noise in the comparison and is required for the paired test below
-#   - paired_method_test(): a paired Wilcoxon signed-rank test (robust vs.
-#     naive, robust vs. aware) reported alongside every summary table
-#   - removed stray non-R console output that had been appended to the end
-#     of this file, which would break source() on this file as previously
-#     distributed
-#
-# Further revisions made in response to a second referee report reviewing
-# this file directly:
-#   - fit_shape_model() / fit_shape_model_config_level(): the robust scale
-#     estimate sigma_hat is now calibrated against the chi_p distribution
-#     of ||e_{i,l}|| (p = ambient dimension), not the classical 1-D MAD
-#     constant 1.4826, which assumes a scalar Gaussian deviation and does
-#     not apply to a p-dimensional residual norm. For p=2 (all simulation
-#     and real-data landmarks in this paper) the old formula overstated
-#     sigma_hat by a factor of about 1.75, loosening the Tukey biweight
-#     cutoff c*sigma_hat well past its nominal 95%-efficiency calibration.
-#   - paired_method_test(): now also returns NA when both compared series
-#     are individually constant across "replications" (e.g. a Clean
-#     real-data scenario that draws no random contamination at all), since
-#     a paired test on non-independent, non-random repeats is not a valid
-#     inference even when the two series differ from each other.
+# Implementation notes:
+#   - contamination_scale() gives the outlier magnitude for real data
+#   - robust_summary() reports median and 10%-trimmed mean with the mean
+#   - all methods are evaluated on the same contaminated draw per replicate
+#   - paired_method_test() is a paired Wilcoxon signed-rank test; it returns
+#     NA when both series are constant across replications
+#   - the robust scale is calibrated to the chi_p distribution of ||e_{i,l}||
 #
 # Base R only, no external packages required.
 # ============================================================================
@@ -56,7 +30,7 @@
 weighted_procrustes <- function(X, Y, w) {
   k <- nrow(X); p <- ncol(X)
   w <- pmax(w, 0)
-  # Referee fix (Major point 1): a zero weight is only a safe way to drop a
+  # A zero weight is only a safe way to drop a
   # landmark if the underlying coordinate is also finite -- 0 * NA is NA in
   # R, not 0, so a landmark represented by NA/NaN/Inf coordinates (as a real
   # missing-data encoding would use, as opposed to this script's own
@@ -117,7 +91,7 @@ apply_similarity <- function(X, fit) {
 weighted_gpa <- function(X_list, w_list, max_iter = 15, tol = 1e-8) {
   n <- length(X_list); k <- nrow(X_list[[1]]); p <- ncol(X_list[[1]])
 
-  # Referee fix (Major point 1): the starting mean shape must itself respect
+  # The starting mean shape must itself respect
   # the missingness/robustness weights, landmark by landmark -- an unweighted
   # Reduce(`+`, X_list)/n silently pools observed and missing/down-weighted
   # landmarks in the very first iteration. weighted_landmark_mean() is also
@@ -191,7 +165,7 @@ nw_predict_shape <- function(t0, times, X_list, w_list, h, exclude = NULL) {
 
   pred <- matrix(NA_real_, k, p)
   for (l in seq_len(k)) {
-    # Referee fix (Major point 1): same NA-safety issue as weighted_procrustes
+    # Same NA-safety issue as weighted_procrustes
     # -- a missing/zero-weight landmark's coordinate must be excluded by
     # subsetting, not by multiplying by a zero weight that could hit a
     # non-finite coordinate (0 * NA = NA in R).
@@ -239,7 +213,7 @@ fit_shape_model <- function(times, X_raw, delta_list, robust = TRUE,
   # Step 1: pilot smooth at every observed time (LEAVE-ONE-OUT: a
   # configuration must not be smoothed using itself, or its residual -
   # and hence sigma_hat and its own robustness weight - would be
-  # optimistically shrunk toward zero; see accompanying referee report)
+  # optimistically shrunk toward zero)
   pilot <- lapply(seq_len(n), function(i)
     nw_predict_shape(times[i], times, Xtilde0, delta_list, h_pilot, exclude = i))
 
@@ -255,7 +229,7 @@ fit_shape_model <- function(times, X_raw, delta_list, robust = TRUE,
   }
 
   # Step 3: robust scale, calibrated to the CORRECT reference distribution.
-  # NOTE (fixed per referee report): r_{i,l} = ||e_{i,l}|| is the norm of a
+  # NOTE: r_{i,l} = ||e_{i,l}|| is the norm of a
   # p-dimensional residual, not a scalar Gaussian deviation, so the classical
   # 1-D MAD correction 1.4826 = 1/qnorm(0.75) does NOT apply here -- using it
   # silently assumes r_{i,l} behaves like a folded-normal |Z|, which it does
@@ -263,7 +237,7 @@ fit_shape_model <- function(times, X_raw, delta_list, robust = TRUE,
   # distribution with p degrees of freedom, so the consistent scale estimate
   # is median(r)/median(chi_p), not 1.4826*median(r). For p=2 this divisor is
   # sqrt(2*log(2)) =~ 1.177 (median of chi_p, not the 1-D value 0.6745), so
-  # the previous formula overstated sigma_hat by a factor of about 1.75 --
+  # the 1-D formula would overstate sigma_hat by a factor of about 1.75 --
   # substantially loosening the Tukey biweight cutoff c*sigma_hat away from
   # its nominal 95%-efficiency calibration (Section 3.2 / Eq. 6).
   p_dim <- ncol(X_raw[[1]])
@@ -320,8 +294,7 @@ simulate_hexagon <- function(n = 30, sigma_noise = 0.05) {
   X_true <- vector("list", n)
   for (i in seq_len(n)) {
     t     <- times[i]
-    size  <- 1 + 0.6 * t                     # linear growth in size (referee note: comment
-                                              # previously said "nonlinear", which is incorrect)
+    size  <- 1 + 0.6 * t                     # linear growth in size
     rot   <- t * pi / 6                      # rotation drift
     shear <- 0.3 * t                         # genuine SHAPE change (not just size/rotation)
     Sh <- matrix(c(1, 0, shear, 1), 2, 2)
@@ -334,16 +307,9 @@ simulate_hexagon <- function(n = 30, sigma_noise = 0.05) {
   list(times = times, X_true = X_true, X_noisy = X_noisy)
 }
 
-#' Referee fix (Major point 8): the previous version drew a single runif()
-#' per (configuration, landmark) and branched if/else, so a landmark could
-#' never be both missing and an outlier in the same draw -- the marginal
-#' probabilities (missing_prob, outlier_prob) were correct, but the two
-#' mechanisms were mutually exclusive rather than independent, which is not
-#' what the "Both" scenario in Table 1 was intended to represent. Missing
-#' and outlier status are now drawn with two independent Bernoulli trials
-#' per landmark, so they can co-occur (an outlier shift applied to an
-#' already-missing landmark is harmless: delta = 0 still zero-weights it in
-#' every downstream fit and prediction step).
+#' Missing and outlier status are drawn with two independent Bernoulli trials
+#' per landmark, so they can co-occur (an outlier shift applied to a missing
+#' landmark is harmless: delta = 0 zero-weights it in every later step).
 contaminate <- function(X_list, outlier_prob = 0, missing_prob = 0, outlier_sd = 3) {
   n <- length(X_list); k <- nrow(X_list[[1]]); p <- ncol(X_list[[1]])
   X_out <- X_list
@@ -373,15 +339,8 @@ procrustes_align_full <- function(Xhat, Xtrue) {
 eval_scenario <- function(pred_list, true_list, mean_true_shape) {
   n <- length(pred_list)
   ss_res <- 0; ss_tot <- 0
-  # Referee fix (Major point 7): rmsd_v/sim_v used to be zero-initialized,
-  # so a time point with an undefined (NA) prediction silently contributed
-  # a 0 to both the RMSD and Sim means via `next`, while R2 was accumulated
-  # only from the valid time points -- three criteria computed over three
-  # different, undisclosed evaluation sets whenever a prediction was
-  # undefined. rmsd_v/sim_v are now NA by default and only the valid
-  # entries are averaged; the number of valid predictions is reported
-  # explicitly so a degenerate scenario is visible rather than silently
-  # diluting the mean.
+  # Undefined predictions are NA and excluded from all three criteria; the
+  # number of valid predictions is reported.
   rmsd_v <- rep(NA_real_, n); sim_v <- rep(NA_real_, n)
 
   for (i in seq_len(n)) {
@@ -417,13 +376,13 @@ eval_scenario <- function(pred_list, true_list, mean_true_shape) {
 # results. Under outlier contamination, R2 is bounded above by 100 but
 # unbounded below, so its distribution across replications can be strongly
 # skewed and a handful of catastrophic replicates can dominate the plain
-# mean (see the accompanying referee report, Major point 3). We therefore
+# mean. We therefore
 # report the median and a 10%-trimmed mean alongside mean/sd/min/max so a
 # reader can see whether "mean" is being driven by a few extreme draws.
 # ---------------------------------------------------------------------------
 robust_summary <- function(x, trim = 0.10) {
   # na.rm = TRUE: eval_scenario() can now return NA_real_ for a replicate
-  # where every prediction was undefined (Major point 7 fix); such
+  # where every prediction was undefined ; such
   # replicates are dropped from the summary rather than propagating NA
   # through every reported statistic. n_ok records how many replicates
   # actually contributed.
@@ -440,7 +399,7 @@ robust_summary <- function(x, trim = 0.10) {
 # run_simulation()/run_real_data_contamination_study() below). Because the
 # two vectors are matched replicate-for-replicate, a paired Wilcoxon
 # signed-rank test is valid and much more powerful than an unpaired
-# comparison of means (see referee report, Major point 5). Returns NA if
+# comparison of means. Returns NA if
 # fewer than 2 finite paired differences are available (e.g. identical
 # vectors, or all-NA results).
 # ---------------------------------------------------------------------------
@@ -453,7 +412,7 @@ paired_method_test <- function(x, y) {
   # n_rep repeats are not independent random draws. A paired test on them
   # is not a valid statistical inference even though x and y differ from
   # each other by a fixed nonzero amount; report NA rather than a
-  # degenerate p-value (see referee report).
+  # degenerate p-value.
   if (stats::sd(x[ok]) == 0 && stats::sd(y[ok]) == 0) return(NA_real_)
   suppressWarnings(stats::wilcox.test(x[ok], y[ok], paired = TRUE)$p.value)
 }
@@ -533,8 +492,8 @@ run_simulation <- function(n_rep = 40, n = 30, sigma_noise = 0.05, seed = 1) {
     # COMMON RANDOM NUMBERS across methods within a replicate (same hexagon
     # draw + same contamination draw for naive/aware/robust) -- see the
     # identical restructuring, and its rationale, in
-    # run_real_data_contamination_study() above and referee report Major
-    # point 5. This also makes the paired significance test below valid.
+    # run_real_data_contamination_study() above. This also makes the paired
+    # significance test below valid.
     R2m <- RMSDm <- Simm <- matrix(NA_real_, n_rep, length(methods),
                                     dimnames = list(NULL, methods))
     for (rep in seq_len(n_rep)) {
@@ -632,10 +591,7 @@ fit_real_data <- function(times, X_list, delta_list = NULL, method = "robust",
 # about 3 "configuration radii" away from where it should be -- the same
 # proportion (outlier sd / object scale) used for the hexagon, where
 # outlier sd = 3 against a hexagon of circumradius ~= 1. This function is
-# the single source of truth for that formula (an earlier version of this
-# script computed an intermediate `outlier_sd` value that was never
-# actually used -- see the accompanying referee report, Major point 2 --
-# that dead code has been removed).
+# the single source of truth for that formula.
 contamination_scale <- function(X_list, outlier_sd_factor = 3) {
   typical_scale <- mean(vapply(X_list, function(X)
     sqrt(sum(sweep(X, 2, colMeans(X))^2) / nrow(X)), numeric(1)))
@@ -671,11 +627,7 @@ run_real_data_contamination_study <- function(times, X_list, n_rep = 40,
     # COMMON RANDOM NUMBERS: draw ONE contaminated dataset per replicate and
     # evaluate every method of this scenario on that SAME draw, rather than
     # re-randomizing independently per method. This (i) reduces Monte Carlo
-    # variance in the naive-vs-robust comparison and (ii) is what makes the
-    # paired significance test below valid (see referee report, Major
-    # point 5; the previous version of this function re-contaminated the
-    # data independently inside the per-method loop, so replicate #5 of
-    # "naive" and replicate #5 of "robust" were not comparable pairs).
+    # variance in the comparison and (ii) makes the paired test below valid.
     R2m <- RMSDm <- Simm <- matrix(NA_real_, n_rep, length(methods),
                                     dimnames = list(NULL, methods))
     for (rep in seq_len(n_rep)) {
@@ -716,10 +668,9 @@ run_real_data_contamination_study <- function(times, X_list, n_rep = 40,
 # Usage on your own real data
 # ---------------------------------------------------------------------------
 # Option A - the "shapes" R package (Dryden, 2019), as used in the original
-# paper (install.packages("shapes"); this environment has no CRAN access,
-# so this must be run on your own machine).
+# paper (install.packages("shapes")).
 #
-# IMPORTANT (referee report, minor point 4): shapes::rats$x is stored as a
+# IMPORTANT: shapes::rats$x is stored as a
 # FLAT 8 x 2 x 144 array (144 = 18 rats x 8 ages), with the rat ID and age
 # for each of the 144 slices given by the separate vectors rats$no and
 # rats$time -- it is NOT a 4-D k x p x n x N array, so an expression like

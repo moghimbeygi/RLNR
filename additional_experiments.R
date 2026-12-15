@@ -1,28 +1,27 @@
 # ============================================================================
-# Revision experiments (responses to reviewers, JKSS revision).
+# Additional experiments of the paper.
 # Base R only (the 'shapes' package is needed only for study I, the rat data).
 #
-#   Rscript revision_experiments.R F   # Table-2 design: Fubini-Study distance,
+#   Rscript additional_experiments.R F   # Table-2 design: Fubini-Study distance,
 #                                      #   bias/variance split, competitors
-#   Rscript revision_experiments.R G   # asymmetric contamination, skewed noise,
+#   Rscript additional_experiments.R G   # asymmetric contamination, skewed noise,
 #                                      #   MAR-in-time missingness (hexagon)
-#   Rscript revision_experiments.R H   # AR(1) (temporally correlated) errors
-#   Rscript revision_experiments.R I   # rat-skull data: competitors, one-sided
+#   Rscript additional_experiments.R H   # AR(1) (temporally correlated) errors
+#   Rscript additional_experiments.R I   # rat-skull data: competitors, one-sided
 #                                      #   contamination, MAR-in-time
 #
-#   Rscript revision_experiments.R J   # outlier-shift SD sweep (full pipeline)
-#   Rscript revision_experiments.R K   # missingness driven by correlated errors of other landmarks
-#   Rscript revision_experiments.R L   # fully refitted leave-one-out vs conditional criterion
-#   Rscript revision_experiments.R M   # original estimator (2) (raw kernel smoother) as benchmark
+#   Rscript additional_experiments.R J   # outlier-shift SD sweep (full pipeline)
+#   Rscript additional_experiments.R K   # missingness driven by correlated errors of other landmarks
+#   Rscript additional_experiments.R L   # fully refitted leave-one-out vs conditional criterion
+#   Rscript additional_experiments.R M   # original estimator (2) (raw kernel smoother) as benchmark
 #
 # Output: rev_<study>_summary.csv (one row per cell x method) and
 #         rev_<study>_reps.csv (replicate-level R2 / RMSD / Sim / rho).
-# Requires robust_shape_regression.R, ext.R, fit_shape_model_config_level.
-# ============================================================================
+# Requires robust_shape_regression.R, ext.R, fit_shape_model_config_level.R.# ============================================================================
 suppressMessages({
   source("robust_shape_regression.R")
   source("ext.R")
-  source("fit_shape_model_config_level")
+  source("fit_shape_model_config_level.R")
 })
 args  <- commandArgs(TRUE)
 study <- if (length(args)) args[1] else "F"
@@ -121,6 +120,19 @@ run_method_gen <- function(times, X_raw, delta_list, X_true, method,
   all1 <- replicate(n, rep(1, k), simplify = FALSE)
   if (base == "ext_med") {
     preds <- ext_med_fit(times, mean_impute(X_raw, delta_list), h_grid, block)
+    return(eval_detail(preds, X_true, mean_true))
+  }
+  # original bandwidth rule (mean LSCV) applied to the raw kernel smoother
+  if (base == "orig_lscv") {
+    Y <- mean_impute(X_raw, delta_list); W <- all1
+    opa <- function(P, X) { a <- sweep(P, 2, colMeans(P)); b <- sweep(X, 2, colMeans(X))
+      sv <- svd(crossprod(a, b)); d <- sv$d; J <- diag(c(1, sign(det(sv$u %*% t(sv$v)))))
+      G <- sv$u %*% J %*% t(sv$v); beta <- sum(diag(J %*% diag(d))) / sum(a^2)
+      sum((beta * a %*% G - b)^2) }
+    crit <- sapply(h_grid, function(h) mean(sapply(seq_len(n), function(i) {
+      p <- nw_predict_shape(times[i], times, Y, W, h, exclude = i); if (anyNA(p)) NA else opa(p, Y[[i]]) }), na.rm = TRUE))
+    h <- h_grid[which.min(crit)]
+    preds <- lapply(seq_len(n), function(i) nw_predict_shape(times[i], times, Y, W, h, exclude = i))
     return(eval_detail(preds, X_true, mean_true))
   }
   fitted <- switch(base,
@@ -352,7 +364,7 @@ cat("ALL DONE", study, "\n")
 
 
 # ===========================================================================
-# New studies for the second revision
+# Studies J, K, L and M
 # ===========================================================================
 if (study == "J") {
   # sensitivity to the outlier magnitude (shift SD), full pipeline; noise SD 0.05, pi = 0.08
@@ -434,7 +446,7 @@ if (study == "M") {
   do1 <- function(j) {
     f <- sprintf("cell_M_%d.rds", j); if (file.exists(f)) return(readRDS(f))
     sc <- jobs[[j]]$sc; sm <- jobs[[j]]$sim
-    ms <- if (sc %in% c("Clean", "OutliersOnly")) c("naive", "robust", "orig2") else c("naive", "aware", "robust", "orig2")
+    ms <- if (sc %in% c("Clean", "OutliersOnly")) c("naive", "robust", "orig2", "orig_lscv") else c("naive", "aware", "robust", "orig2", "orig_lscv")
     gen <- function() {
       s <- simulate_hexagon(); co <- contaminate(s$X_noisy, scA[[sc]][1], scA[[sc]][2])
       X <- if (sm) lapply(co$X, rand_sim) else co$X

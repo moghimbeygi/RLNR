@@ -78,17 +78,9 @@ run_all_rats <- function(n_rep = 40) {
   do.call(rbind, all_results)
 }
 
-# Full run, n_rep = 40 (matches the replication count used for Table 3 of
-# the paper; takes a few minutes for all 18 rats). The updated
-# run_real_data_contamination_study() now also returns, per row: a median
-# and 10%-trimmed-mean version of R2/RMSD/Sim (robust to the strong right
-# skew R2 shows under contamination -- see referee report, Major point 3),
-# plus paired-Wilcoxon p-values (p_R2_vs_naive, p_R2_vs_aware) computed
-# from methods evaluated on the SAME contaminated draw within each
-# replicate (referee report, Major point 5). Use this table, not a
-# n_rep = 5 "quick" run, for anything reported in the paper: the earlier
-# n_rep = 5 pass that produced rats_results.xlsx was explicitly flagged as
-# too noisy to be conclusive (see Section 5.3 / Appendix B of the paper).
+# Full run, n_rep = 40 (takes a few minutes for all 18 rats). Each row also
+# reports median and 10%-trimmed R2/RMSD/Sim and paired Wilcoxon p-values
+# from methods evaluated on the same contaminated draws.
 final_table <- run_all_rats(n_rep = 40)
 print(final_table, row.names = FALSE)
 # write.csv(final_table, "rats_contamination_results.csv", row.names = FALSE)
@@ -100,13 +92,13 @@ print(final_table, row.names = FALSE)
 # final_table_smoketest <- run_all_rats(n_rep = 5)
 
 # ---------------------------------------------------------------------------
-# 4b) Cross-rat heterogeneity summary (Appendix B of the paper): aggregate
+# 4b) Cross-rat heterogeneity summary (Supplement, Section S2): aggregate
 # the per-rat table above into one row per scenario/method, reporting the
 # across-rat mean/min/max of Sim and R2 (scale-free, so they aggregate
 # directly), and RMSD expressed as a ratio to each rat's own Clean/naive
 # RMSD (since raw RMSD is in whatever digitization units that rat's
 # configurations use, and is not directly comparable across rats -- see
-# referee report / paper Section on heterogeneity for the full rationale).
+# Section S2 of the supplement).
 # ---------------------------------------------------------------------------
 summarize_rat_heterogeneity <- function(final_table) {
   clean_naive_rmsd <- setNames(
@@ -153,7 +145,7 @@ save_results_to_excel <- function(fit1, study1, final_table,
   addWorksheet(wb, "Contamination_AllRats")
   writeData(wb, "Contamination_AllRats", final_table)
 
-  # Sheet 4: cross-rat heterogeneity summary (Appendix B of the paper)
+  # Sheet 4: cross-rat heterogeneity summary (Supplement, Section S2)
   addWorksheet(wb, "Heterogeneity_Summary")
   writeData(wb, "Heterogeneity_Summary", heterogeneity_table)
 
